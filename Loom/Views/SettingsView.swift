@@ -30,13 +30,13 @@ struct SettingsView: View {
 
                 Section("智能体运行时") {
                     NavigationLink {
-                        RemoteComputeSettingsView()
+                        ComputersView()
                     } label: {
                         settingsRow(
                             icon: "desktopcomputer",
                             color: .purple,
                             title: "远程电脑 (SSH)",
-                            detail: store.remoteCompute.sshEnabled ? "已开启" : "未开启"
+                            detail: store.remoteCompute.computers.isEmpty ? "未连接" : "\(store.remoteCompute.computers.count) 台"
                         )
                     }
 
@@ -53,7 +53,7 @@ struct SettingsView: View {
                 }
 
                 Section("关于") {
-                    settingsRow(icon: "info.circle.fill", color: .gray, title: "版本", detail: "0.3.0 (build 3)")
+                    settingsRow(icon: "info.circle.fill", color: .gray, title: "版本", detail: "0.4.0 (build 4)")
                 }
             }
             .listStyle(.insetGrouped)
@@ -249,7 +249,30 @@ extension ProviderPreset {
 
     static let cloudPresets: [ProviderPreset] = [
         ProviderPreset(id: "deepseek", name: "DeepSeek", subtitle: "OpenAI / Anthropic", baseURL: "https://api.deepseek.com/v1", apiProtocol: .chatCompletions, icon: "d.square.fill", tint: .blue, isCloud: true),
-        ProviderPreset(id: "kimi", name: "月之暗面 Kimi", subtitle: "中国大陆站 / 国际站", baseURL: "https://api.moonshot.cn/v1", apiProtocol: .chatCompletions, icon: "moon.stars.fill", tint: .indigo, isCloud: true)
+        ProviderPreset(id: "kimi", name: "月之暗面 Kimi", subtitle: "中国大陆站 / 国际站 · OpenAI / Anthropic", baseURL: "https://api.moonshot.cn/v1", apiProtocol: .chatCompletions, icon: "moon.stars.fill", tint: .indigo, isCloud: true),
+        ProviderPreset(id: "zhipu", name: "智谱 GLM", subtitle: "按量付费 / Coding Plan · OpenAI / Anthropic", baseURL: "https://open.bigmodel.cn/api/paas/v4", apiProtocol: .chatCompletions, icon: "z.square.fill", tint: .blue, isCloud: true),
+        ProviderPreset(id: "bailian", name: "Alibaba Bailian", subtitle: "按量付费 / Coding Plan · OpenAI / Anthropic", baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1", apiProtocol: .chatCompletions, icon: "q.square.fill", tint: .orange, isCloud: true),
+        ProviderPreset(id: "minimax", name: "MiniMax", subtitle: "中国大陆站 / 国际站 · OpenAI / Anthropic", baseURL: "https://api.minimax.chat/v1", apiProtocol: .chatCompletions, icon: "m.square.fill", tint: .pink, isCloud: true),
+        ProviderPreset(id: "doubao", name: "Doubao (Volcano)", subtitle: "按量付费 / Coding Plan · OpenAI", baseURL: "https://ark.cn-beijing.volces.com/api/v3", apiProtocol: .chatCompletions, icon: "v.square.fill", tint: .blue, isCloud: true),
+        ProviderPreset(id: "stepfun", name: "阶跃星辰", subtitle: "按量付费 / Step Plan · OpenAI", baseURL: "https://api.stepfun.com/v1", apiProtocol: .chatCompletions, icon: "s.square.fill", tint: .teal, isCloud: true),
+        ProviderPreset(id: "mimo", name: "Xiaomi MiMo", subtitle: "按量付费 / Token Plan · OpenAI", baseURL: "https://api.xiaomimimo.com/v1", apiProtocol: .chatCompletions, icon: "cpu.fill", tint: .orange, isCloud: true),
+        ProviderPreset(id: "siliconflow", name: "硅基流动", subtitle: "中国大陆站 / 国际站 · OpenAI", baseURL: "https://api.siliconflow.cn/v1", apiProtocol: .chatCompletions, icon: "square.stack.3d.up.fill", tint: .purple, isCloud: true),
+        ProviderPreset(id: "groq", name: "Groq", subtitle: "OpenAI", baseURL: "https://api.groq.com/openai/v1", apiProtocol: .chatCompletions, icon: "bolt.fill", tint: .orange, isCloud: true),
+        ProviderPreset(id: "mistral", name: "Mistral", subtitle: "OpenAI", baseURL: "https://api.mistral.ai/v1", apiProtocol: .chatCompletions, icon: "m.circle.fill", tint: .orange, isCloud: true),
+        ProviderPreset(id: "together", name: "Together AI", subtitle: "OpenAI", baseURL: "https://api.together.xyz/v1", apiProtocol: .chatCompletions, icon: "t.square.fill", tint: .blue, isCloud: true),
+        ProviderPreset(id: "fireworks", name: "Fireworks AI", subtitle: "OpenAI", baseURL: "https://api.fireworks.ai/inference/v1", apiProtocol: .chatCompletions, icon: "flame.fill", tint: .pink, isCloud: true),
+        ProviderPreset(id: "cerebras", name: "Cerebras", subtitle: "OpenAI", baseURL: "https://api.cerebras.ai/v1", apiProtocol: .chatCompletions, icon: "c.square.fill", tint: .orange, isCloud: true),
+        ProviderPreset(id: "opencode", name: "OpenCode", subtitle: "Zen / Go · OpenAI", baseURL: "https://opencode.ai/zen/v1", apiProtocol: .chatCompletions, icon: "chevron.left.forwardslash.chevron.right", tint: .gray, isCloud: true),
+        ProviderPreset(id: "nvidia", name: "NVIDIA NIM", subtitle: "OpenAI", baseURL: "https://integrate.api.nvidia.com/v1", apiProtocol: .chatCompletions, icon: "n.square.fill", tint: .green, isCloud: true),
+        ProviderPreset(id: "huggingface", name: "Hugging Face", subtitle: "OpenAI", baseURL: "https://router.huggingface.co/v1", apiProtocol: .chatCompletions, icon: "face.smiling.fill", tint: .yellow, isCloud: true),
+        ProviderPreset(id: "modelscope", name: "魔搭 ModelScope", subtitle: "OpenAI", baseURL: "https://api-inference.modelscope.cn/v1", apiProtocol: .chatCompletions, icon: "square.grid.2x2.fill", tint: .indigo, isCloud: true),
+        ProviderPreset(id: "qianfan", name: "百度千帆", subtitle: "OpenAI", baseURL: "https://qianfan.baidubce.com/v2", apiProtocol: .chatCompletions, icon: "b.square.fill", tint: .blue, isCloud: true),
+        ProviderPreset(id: "longcat", name: "美团 LongCat", subtitle: "OpenAI / Anthropic", baseURL: "https://api.longcat.chat/openai/v1", apiProtocol: .chatCompletions, icon: "l.square.fill", tint: .yellow, isCloud: true)
+    ]
+
+    static let localPresets: [ProviderPreset] = [
+        ProviderPreset(id: "ollama", name: "Ollama", subtitle: "无需 API Key", baseURL: "http://127.0.0.1:11434/v1", apiProtocol: .chatCompletions, icon: "desktopcomputer", tint: .gray, isCloud: false),
+        ProviderPreset(id: "lmstudio", name: "LM Studio", subtitle: "无需 API Key", baseURL: "http://127.0.0.1:1234/v1", apiProtocol: .chatCompletions, icon: "display", tint: .purple, isCloud: false)
     ]
 }
 
@@ -270,8 +293,18 @@ struct AddProviderPickerSheet: View {
                     Text("同一服务商可添加多个实例。OpenAI、Responses API 和 Anthropic 均支持自定义第三方地址。")
                 }
 
-                Section("云端服务商") {
+                Section {
                     ForEach(ProviderPreset.cloudPresets) { preset in
+                        presetRow(preset)
+                    }
+                } header: {
+                    Text("云端服务商")
+                } footer: {
+                    Text("服务商类型和 Base URL 已预填；地区、方案和协议可在下一页修改。")
+                }
+
+                Section("本机服务") {
+                    ForEach(ProviderPreset.localPresets) { preset in
                         presetRow(preset)
                     }
                 }
@@ -409,7 +442,7 @@ private struct ProviderEditSheet: View {
                         store.upsertProvider(updated)
                         dismiss()
                     }
-                    .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty || baseURL.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled((apiKey.trimmingCharacters(in: .whitespaces).isEmpty && !(baseURL.contains("127.0.0.1") || baseURL.contains("localhost"))) || baseURL.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
             .onAppear {
