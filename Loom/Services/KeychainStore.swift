@@ -40,7 +40,7 @@ enum KeychainStore {
             kSecAttrService as String: service,
             kSecAttrAccount as String: account
         ]
-        SecItemDelete(query as CFDictionary, nil)
+        SecItemDelete(query as CFDictionary)
     }
 
     static func generateEd25519Keypair() -> (privateKeyPEM: String, publicKeyOpenSSH: String) {

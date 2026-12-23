@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ChatListView: View {
     @EnvironmentObject private var store: AppStore
+    @State private var showNewSingle = false
     @State private var showNewGroup = false
     @State private var activeThreadId: UUID?
 
@@ -16,7 +17,7 @@ struct ChatListView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("尚未添加 Key")
                                     .font(.subheadline.weight(.semibold))
-                                Text("先到「设定 → Key 池」添加一个中转站 Key 即可开聊")
+                                Text("先到「设定 → 管理 AI 服務商」添加 API Key 即可开聊")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -75,8 +76,17 @@ struct ChatListView: View {
             .navigationTitle("Loom")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showNewGroup = true
+                    Menu {
+                        Button {
+                            showNewSingle = true
+                        } label: {
+                            Label("新建单聊", systemImage: "person.fill")
+                        }
+                        Button {
+                            showNewGroup = true
+                        } label: {
+                            Label("新建群聊", systemImage: "person.3.fill")
+                        }
                     } label: {
                         Image(systemName: "plus")
                             .font(.body.weight(.semibold))
@@ -89,9 +99,69 @@ struct ChatListView: View {
             .navigationDestination(item: $activeThreadId) { id in
                 ChatDetailView(threadId: id)
             }
+            .sheet(isPresented: $showNewSingle) {
+                NewSingleChatSheet { createdId in
+                    activeThreadId = createdId
+                }
+            }
             .sheet(isPresented: $showNewGroup) {
                 NewThreadSheet { createdId in
                     activeThreadId = createdId
+                }
+            }
+        }
+    }
+}
+
+struct NewSingleChatSheet: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    let onCreated: (UUID) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("选择一个智能体开始 1 对 1 对话") {
+                    ForEach(store.agents) { agent in
+                        Button {
+                            let thread = store.createThread(
+                                title: agent.name,
+                                isGroup: false,
+                                memberIds: [agent.id],
+                                maxRounds: 1
+                            )
+                            dismiss()
+                            onCreated(thread.id)
+                        } label: {
+                            HStack(spacing: 12) {
+                                Circle()
+                                    .fill(Color.blue.opacity(0.12))
+                                    .frame(width: 36, height: 36)
+                                    .overlay(Text(agent.avatarInitial).font(.subheadline.weight(.bold)).foregroundStyle(.blue))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(agent.name)
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                    Text(agent.preferredModel.isEmpty ? "自动跟随 AI 服務商" : agent.preferredModel)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("新建单聊")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
                 }
             }
         }
@@ -114,7 +184,7 @@ struct NewThreadSheet: View {
                     TextField("例如：技术小组（留空自动命名）", text: $title)
                 }
 
-                Section("选择智能体（最多 10 个）") {
+                Section("选择成员（2–10 个）") {
                     ForEach(store.agents) { agent in
                         Button {
                             toggle(agent.id)
@@ -144,7 +214,7 @@ struct NewThreadSheet: View {
                     }
                 }
 
-                if selectedIds.count > 1 {
+                if selectedIds.count >= 2 {
                     Section("群聊回复轮数") {
                         Picker("每轮发言", selection: $maxRounds) {
                             Text("1 轮（并发最快）").tag(1)
@@ -154,7 +224,7 @@ struct NewThreadSheet: View {
                     }
                 }
             }
-            .navigationTitle("新建对话")
+            .navigationTitle("新建群聊")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -182,7 +252,7 @@ struct NewThreadSheet: View {
                         dismiss()
                         onCreated(thread.id)
                     }
-                    .disabled(selectedIds.isEmpty)
+                    .disabled(selectedIds.count < 2)
                 }
             }
         }

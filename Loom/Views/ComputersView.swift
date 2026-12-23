@@ -573,7 +573,7 @@ private final class ProbeOnce: @unchecked Sendable {
     private let lock = NSLock()
     private var done = false
 
-    func finish(conn: NWConnection, value: (Bool, Int), continuation: CheckedContinuation<(Bool, Int), Never>) {
+    func finish(conn: NWConnection, value: (reachable: Bool, latencyMs: Int), continuation: CheckedContinuation<(reachable: Bool, latencyMs: Int), Never>) {
         lock.lock()
         guard !done else {
             lock.unlock()
