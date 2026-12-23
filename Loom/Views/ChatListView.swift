@@ -72,8 +72,6 @@ struct ChatListView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(Color.white)
             .navigationTitle("Loom")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -123,9 +121,9 @@ struct NewThreadSheet: View {
                         } label: {
                             HStack {
                                 Circle()
-                                    .fill(Color(uiColor: .systemGray6))
+                                    .fill(Color.blue.opacity(0.12))
                                     .frame(width: 32, height: 32)
-                                    .overlay(Text(agent.avatarInitial).font(.caption.weight(.bold)).foregroundStyle(.primary))
+                                    .overlay(Text(agent.avatarInitial).font(.caption.weight(.bold)).foregroundStyle(.blue))
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(agent.name)
                                         .foregroundStyle(.primary)
@@ -136,7 +134,7 @@ struct NewThreadSheet: View {
                                 Spacer()
                                 if selectedIds.contains(agent.id) {
                                     Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(.primary)
+                                        .foregroundStyle(.blue)
                                 } else {
                                     Image(systemName: "circle")
                                         .foregroundStyle(.tertiary)

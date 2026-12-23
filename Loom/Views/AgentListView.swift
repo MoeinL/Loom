@@ -13,12 +13,12 @@ struct AgentListView: View {
                     NavigationLink(value: agent.id) {
                         HStack(spacing: 12) {
                             Circle()
-                                .fill(Color(uiColor: .systemGray6))
+                                .fill(Color.blue.opacity(0.12))
                                 .frame(width: 42, height: 42)
                                 .overlay(
                                     Text(agent.avatarInitial)
                                         .font(.headline)
-                                        .foregroundStyle(.primary)
+                                        .foregroundStyle(.blue)
                                 )
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(agent.name)
@@ -51,8 +51,6 @@ struct AgentListView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(Color.white)
             .navigationTitle("智能体")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
