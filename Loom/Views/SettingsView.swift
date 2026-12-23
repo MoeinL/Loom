@@ -206,10 +206,10 @@ struct ProviderListView: View {
             }
         }
         .sheet(item: $selectedPreset) { preset in
-            ProviderEditSheet(provider: nil, preset: preset)
+            ProviderEditSheet(original: nil, preset: preset)
         }
         .sheet(item: $editingProvider) { provider in
-            ProviderEditSheet(provider: provider, preset: nil)
+            ProviderEditSheet(original: provider, preset: nil)
         }
     }
 
