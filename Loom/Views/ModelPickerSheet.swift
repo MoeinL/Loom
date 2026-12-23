@@ -72,59 +72,7 @@ struct ModelPickerSheet: View {
                         }
                     } else {
                         ForEach(filteredGroups) { group in
-                            let isSelected = selectedGroupId == group.id
-                            let availableCount = group.members.filter { m in
-                                store.providers.first(where: { $0.id == m.providerId })?.isCurrentlyAvailable == true
-                            }.count
-                            Button {
-                                selectGroup(group.id)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                        .font(.title3)
-                                        .foregroundStyle(isSelected ? .blue : Color(uiColor: .systemGray3))
-                                    Image(systemName: "square.stack.3d.up.fill")
-                                        .foregroundStyle(.blue)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        HStack(spacing: 6) {
-                                            Text(group.name)
-                                                .font(.body.weight(.semibold))
-                                                .foregroundStyle(.primary)
-                                            Text("FB")
-                                                .font(.system(size: 10, weight: .bold))
-                                                .padding(.horizontal, 5)
-                                                .padding(.vertical, 1)
-                                                .background(Color(uiColor: .systemGray5))
-                                                .foregroundStyle(.secondary)
-                                                .clipShape(Capsule())
-                                        }
-                                        Text("\(availableCount)/\(group.members.count) 可用")
-                                            .font(.caption)
-                                            .foregroundStyle(availableCount == 0 ? .red : (availableCount < group.members.count ? .orange : .secondary))
-                                    }
-                                    Spacer()
-                                    if group.isDefault {
-                                        Text("预设")
-                                            .font(.caption2.weight(.semibold))
-                                            .padding(.horizontal, 7)
-                                            .padding(.vertical, 3)
-                                            .background(Color.blue.opacity(0.12))
-                                            .foregroundStyle(.blue)
-                                            .clipShape(Capsule())
-                                    }
-                                    Button {
-                                        editingGroup = group
-                                        showGroupEditor = true
-                                    } label: {
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.tertiary)
-                                            .padding(.leading, 4)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                                .padding(.vertical, 2)
-                            }
+                            groupRow(group)
                         }
                         .onDelete { offsets in
                             let targets = offsets.map { filteredGroups[$0].id }
@@ -150,58 +98,7 @@ struct ModelPickerSheet: View {
 
                 // 各家服务商模型列表
                 ForEach(store.providers) { provider in
-                    let models = filteredModels(for: provider)
-                    if !models.isEmpty || (query.isEmpty && provider.models.isEmpty) {
-                        Section {
-                            if models.isEmpty {
-                                Text("暂无模型，请在「设定 → 管理 AI 服務商」拉取模型")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                ForEach(models, id: \.self) { model in
-                                    let isSelected = selectedGroupId == nil
-                                        && selectedProviderId == provider.id
-                                        && selectedModel == model
-                                    Button {
-                                        selectDirect(providerId: provider.id, model: model)
-                                    } label: {
-                                        HStack(spacing: 12) {
-                                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                                .font(.title3)
-                                                .foregroundStyle(isSelected ? .blue : Color(uiColor: .systemGray3))
-                                            Circle()
-                                                .fill(provider.isCurrentlyAvailable && provider.health != .offline ? Color.green : Color.orange)
-                                                .frame(width: 8, height: 8)
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(model)
-                                                    .font(.body)
-                                                    .foregroundStyle(.primary)
-                                                    .lineLimit(1)
-                                                Text(provider.protocolType.label)
-                                                    .font(.caption2)
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                            Spacer()
-                                        }
-                                        .padding(.vertical, 2)
-                                    }
-                                }
-                            }
-                        } header: {
-                            HStack(spacing: 6) {
-                                Text(provider.name)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .textCase(nil)
-                                if let ms = provider.latencyMs {
-                                    Text("\(ms) ms")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .textCase(nil)
-                                }
-                            }
-                        }
-                    }
+                    providerSection(provider)
                 }
 
                 if store.providers.isEmpty {
@@ -225,6 +122,127 @@ struct ModelPickerSheet: View {
             .sheet(isPresented: $showGroupEditor) {
                 ModelGroupEditorSheet(existing: editingGroup)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func groupRow(_ group: ModelGroup) -> some View {
+        let isSelected = selectedGroupId == group.id
+        let availableCount = group.members.filter { m in
+            store.providers.first(where: { $0.id == m.providerId })?.isCurrentlyAvailable == true
+        }.count
+        let statusColor: Color = availableCount == 0 ? .red : (availableCount < group.members.count ? .orange : .secondary)
+
+        Button {
+            selectGroup(group.id)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(isSelected ? .blue : Color(uiColor: .systemGray3))
+                Image(systemName: "square.stack.3d.up.fill")
+                    .foregroundStyle(.blue)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(group.name)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Text("FB")
+                            .font(.system(size: 10, weight: .bold))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color(uiColor: .systemGray5))
+                            .foregroundStyle(.secondary)
+                            .clipShape(Capsule())
+                    }
+                    Text("\(availableCount)/\(group.members.count) 可用")
+                        .font(.caption)
+                        .foregroundStyle(statusColor)
+                }
+                Spacer()
+                if group.isDefault {
+                    Text("预设")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color.blue.opacity(0.12))
+                        .foregroundStyle(.blue)
+                        .clipShape(Capsule())
+                }
+                Button {
+                    editingGroup = group
+                    showGroupEditor = true
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .padding(.leading, 4)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    @ViewBuilder
+    private func providerSection(_ provider: KeyProvider) -> some View {
+        let models = filteredModels(for: provider)
+        if !models.isEmpty || (query.isEmpty && provider.models.isEmpty) {
+            Section {
+                if models.isEmpty {
+                    Text("暂无模型，请在「设定 → 管理 AI 服務商」拉取模型")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(models, id: \.self) { model in
+                        modelRow(provider: provider, model: model)
+                    }
+                }
+            } header: {
+                HStack(spacing: 6) {
+                    Text(provider.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .textCase(nil)
+                    if let ms = provider.latencyMs {
+                        Text("\(ms) ms")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .textCase(nil)
+                    }
+                }
+            }
+        }
+    }
+
+    private func modelRow(provider: KeyProvider, model: String) -> some View {
+        let isSelected = selectedGroupId == nil
+            && selectedProviderId == provider.id
+            && selectedModel == model
+        let dotColor: Color = (provider.isCurrentlyAvailable && provider.health != .offline) ? .green : .orange
+
+        return Button {
+            selectDirect(providerId: provider.id, model: model)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(isSelected ? .blue : Color(uiColor: .systemGray3))
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 8, height: 8)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model)
+                        .font(.body)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(provider.protocolType.label)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.vertical, 2)
         }
     }
 
