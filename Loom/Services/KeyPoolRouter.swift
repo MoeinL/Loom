@@ -105,6 +105,67 @@ enum KeyPoolRouter {
         return result
     }
 
+    /// Builds ordered candidates from a Minis-style Model Group (FB failover chain).
+    static func buildCandidates(group: ModelGroup, from providers: [KeyProvider]) -> [RouteCandidate] {
+        let active = providers.filter { $0.isCurrentlyAvailable }
+        guard !active.isEmpty else { return [] }
+
+        var result: [RouteCandidate] = []
+        var seen = Set<String>()
+
+        for (index, member) in group.members.enumerated() {
+            guard let p = active.first(where: { $0.id == member.providerId }) else { continue }
+            let m = member.model.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !m.isEmpty else { continue }
+            let key = "\(p.id.uuidString)|\(m.lowercased())"
+            guard seen.insert(key).inserted else { continue }
+            result.append(RouteCandidate(provider: p, model: m, isPreferred: index == 0))
+        }
+        return result
+    }
+
+    /// Builds ordered candidates for a direct single-chat model selection (with auto-failover to other keys).
+    static func buildCandidates(providerId: UUID?, model: String?, from providers: [KeyProvider]) -> [RouteCandidate] {
+        let active = providers.filter { $0.isCurrentlyAvailable }
+        guard !active.isEmpty else { return [] }
+
+        var result: [RouteCandidate] = []
+        var seen = Set<String>()
+        func push(_ p: KeyProvider, _ m: String, isPreferred: Bool) {
+            let trimmed = m.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
+            let key = "\(p.id.uuidString)|\(trimmed.lowercased())"
+            guard seen.insert(key).inserted else { return }
+            result.append(RouteCandidate(provider: p, model: trimmed, isPreferred: isPreferred))
+        }
+
+        let targetModel = (model ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if let pid = providerId, let p = active.first(where: { $0.id == pid }) {
+            let chosen = !targetModel.isEmpty ? targetModel : (p.models.first ?? "")
+            push(p, chosen, isPreferred: true)
+        } else if !targetModel.isEmpty,
+                  let p = active.first(where: { $0.models.contains(where: { $0.caseInsensitiveCompare(targetModel) == .orderedSame }) }) {
+            push(p, targetModel, isPreferred: true)
+        }
+
+        // Same model on any other available key
+        if !targetModel.isEmpty {
+            for p in active {
+                if let exact = p.models.first(where: { $0.caseInsensitiveCompare(targetModel) == .orderedSame }) {
+                    push(p, exact, isPreferred: result.isEmpty)
+                }
+            }
+        }
+
+        // Fallback to any healthy provider
+        for p in active {
+            if let first = p.models.first {
+                push(p, first, isPreferred: result.isEmpty)
+            }
+        }
+        return result
+    }
+
     static func shouldCooldown(for statusCode: Int?) -> TimeInterval? {
         guard let code = statusCode else { return 90 }
         switch code {

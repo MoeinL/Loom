@@ -6,9 +6,48 @@ struct ChatDetailView: View {
 
     @State private var inputText = ""
     @State private var showGroupSettings = false
+    @State private var showModelPicker = false
 
     private var thread: ChatThread? {
         store.threads.first(where: { $0.id == threadId })
+    }
+
+    private var isDirectSingleChat: Bool {
+        guard let thread else { return false }
+        return !thread.isGroup && thread.memberIds.isEmpty
+    }
+
+    private var currentSelectionTitle: String {
+        guard let thread else { return "选择模型" }
+        if let gid = thread.selectedModelGroupId,
+           let group = store.modelGroups.first(where: { $0.id == gid }) {
+            return group.name
+        }
+        if let m = thread.selectedModel, !m.isEmpty {
+            return m
+        }
+        if let pid = thread.selectedProviderId,
+           let p = store.provider(by: pid),
+           let first = p.models.first {
+            return first
+        }
+        return store.availableProviderCount > 0 ? "自动选择" : "未配可用 Key"
+    }
+
+    private var currentSelectionSubtitle: String {
+        guard let thread else { return "" }
+        if let gid = thread.selectedModelGroupId,
+           let group = store.modelGroups.first(where: { $0.id == gid }),
+           let firstMember = group.members.first {
+            let pName = store.provider(by: firstMember.providerId)?.name ?? "模型组"
+            return "\(pName) · \(firstMember.model)"
+        }
+        if let pid = thread.selectedProviderId,
+           let p = store.provider(by: pid) {
+            let m = (thread.selectedModel?.isEmpty == false ? thread.selectedModel : p.models.first) ?? ""
+            return m.isEmpty ? p.name : "\(p.name) · \(m)"
+        }
+        return store.availableProviderCount > 0 ? "\(store.availableProviderCount) 个 Key 可用" : "点击选择模型或分组"
     }
 
     private var isGenerating: Bool {
@@ -124,16 +163,47 @@ struct ChatDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                VStack(spacing: 1) {
-                    Text(thread?.title ?? "对话")
-                        .font(.subheadline.weight(.semibold))
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(store.availableProviderCount > 0 ? Color.green : Color.orange)
-                            .frame(width: 6, height: 6)
-                        Text(store.availableProviderCount > 0 ? "\(store.availableProviderCount) 个 Key 可用" : "未配可用 Key")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                if isDirectSingleChat {
+                    Button {
+                        showModelPicker = true
+                    } label: {
+                        VStack(spacing: 1) {
+                            Text("Loom")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(store.availableProviderCount > 0 ? Color.green : Color.orange)
+                                    .frame(width: 6, height: 6)
+                                Text(currentSelectionTitle)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            if !currentSelectionSubtitle.isEmpty {
+                                Text(currentSelectionSubtitle)
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    VStack(spacing: 1) {
+                        Text(thread?.title ?? "对话")
+                            .font(.subheadline.weight(.semibold))
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(store.availableProviderCount > 0 ? Color.green : Color.orange)
+                                .frame(width: 6, height: 6)
+                            Text(store.availableProviderCount > 0 ? "\(store.availableProviderCount) 个 Key 可用" : "未配可用 Key")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
@@ -145,10 +215,21 @@ struct ChatDetailView: View {
                         Image(systemName: "ellipsis.circle")
                     }
                 }
+            } else if isDirectSingleChat {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showModelPicker = true
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                }
             }
         }
         .sheet(isPresented: $showGroupSettings) {
             GroupMembersSheet(threadId: threadId)
+        }
+        .sheet(isPresented: $showModelPicker) {
+            ModelPickerSheet(threadId: threadId)
         }
     }
 }

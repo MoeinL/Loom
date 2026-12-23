@@ -2,7 +2,6 @@ import SwiftUI
 
 struct ChatListView: View {
     @EnvironmentObject private var store: AppStore
-    @State private var showNewSingle = false
     @State private var showNewGroup = false
     @State private var activeThreadId: UUID?
 
@@ -78,9 +77,10 @@ struct ChatListView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
-                            showNewSingle = true
+                            let created = store.createQuickSingleChat()
+                            activeThreadId = created.id
                         } label: {
-                            Label("新建单聊", systemImage: "person.fill")
+                            Label("新建单聊", systemImage: "square.and.pencil")
                         }
                         Button {
                             showNewGroup = true
@@ -98,11 +98,6 @@ struct ChatListView: View {
             }
             .navigationDestination(item: $activeThreadId) { id in
                 ChatDetailView(threadId: id)
-            }
-            .sheet(isPresented: $showNewSingle) {
-                NewSingleChatSheet { createdId in
-                    activeThreadId = createdId
-                }
             }
             .sheet(isPresented: $showNewGroup) {
                 NewThreadSheet { createdId in

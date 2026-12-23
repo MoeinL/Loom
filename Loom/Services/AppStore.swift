@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 final class AppStore: ObservableObject {
     @Published var providers: [KeyProvider] = []
+    @Published var modelGroups: [ModelGroup] = []
     @Published var agents: [AgentPersona] = []
     @Published var threads: [ChatThread] = []
     @Published var globalUserMarkdown: String = AgentPersona.defaultUser
@@ -89,7 +90,8 @@ final class AppStore: ObservableObject {
             agents: agents,
             threads: threads,
             globalUserMarkdown: globalUserMarkdown,
-            remoteCompute: remoteCompute
+            remoteCompute: remoteCompute,
+            modelGroups: modelGroups
         )
         if let data = try? JSONEncoder().encode(backup) {
             try? data.write(to: saveURL, options: .atomic)
@@ -104,6 +106,7 @@ final class AppStore: ObservableObject {
         threads = backup.threads
         globalUserMarkdown = backup.globalUserMarkdown
         remoteCompute = backup.remoteCompute
+        modelGroups = backup.modelGroups
     }
 
     var availableProviderCount: Int {
@@ -146,6 +149,45 @@ final class AppStore: ObservableObject {
         agents.removeAll { $0.id == id }
         for idx in threads.indices {
             threads[idx].memberIds.removeAll { $0 == id }
+        }
+        save()
+    }
+
+    func createQuickSingleChat() -> ChatThread {
+        let defaultGroup = modelGroups.first(where: { $0.isDefault }) ?? modelGroups.first
+        let firstOnline = providers.first(where: { $0.isCurrentlyAvailable && $0.health != .offline }) ?? providers.first
+        let thread = ChatThread(
+            title: "新对话",
+            isGroup: false,
+            memberIds: [],
+            maxRounds: 1,
+            selectedModelGroupId: defaultGroup?.id,
+            selectedProviderId: defaultGroup == nil ? firstOnline?.id : nil,
+            selectedModel: defaultGroup == nil ? firstOnline?.models.first : nil
+        )
+        threads.insert(thread, at: 0)
+        save()
+        return thread
+    }
+
+    func upsertModelGroup(_ group: ModelGroup) {
+        var copy = group
+        if copy.isDefault {
+            for idx in modelGroups.indices { modelGroups[idx].isDefault = false }
+        }
+        if let idx = modelGroups.firstIndex(where: { $0.id == copy.id }) {
+            modelGroups[idx] = copy
+        } else {
+            if modelGroups.isEmpty { copy.isDefault = true }
+            modelGroups.append(copy)
+        }
+        save()
+    }
+
+    func deleteModelGroup(id: UUID) {
+        modelGroups.removeAll { $0.id == id }
+        for idx in threads.indices where threads[idx].selectedModelGroupId == id {
+            threads[idx].selectedModelGroupId = nil
         }
         save()
     }
@@ -208,6 +250,37 @@ final class AppStore: ObservableObject {
         let userMsg = ChatMessage(role: .user, content: trimmed)
         threads[tIdx].messages.append(userMsg)
         threads[tIdx].updatedAt = Date()
+
+        // Auto-title blank single chats from the first user prompt (like Minis "在嗎？")
+        if !threads[tIdx].isGroup && threads[tIdx].messages.count == 1 && (threads[tIdx].title == "新对话" || threads[tIdx].title.isEmpty) {
+            threads[tIdx].title = String(trimmed.prefix(18))
+        }
+
+        // Direct single-chat mode (Minis style: no persona required, uses selected ModelGroup / Model)
+        if !threads[tIdx].isGroup && threads[tIdx].memberIds.isEmpty {
+            let snapshotMessages = threads[tIdx].messages
+            let groupId = threads[tIdx].selectedModelGroupId
+            let providerId = threads[tIdx].selectedProviderId
+            let modelName = threads[tIdx].selectedModel
+            let placeholder = ChatMessage(role: .assistant, content: "", senderName: "Loom", isStreaming: true)
+            threads[tIdx].messages.append(placeholder)
+            save()
+
+            let task = Task { @MainActor in
+                await self.runDirectChatReply(
+                    threadId: threadId,
+                    messageId: placeholder.id,
+                    groupId: groupId,
+                    providerId: providerId,
+                    model: modelName,
+                    history: snapshotMessages
+                )
+                self.activeSendTasks[threadId] = nil
+                self.save()
+            }
+            activeSendTasks[threadId] = task
+            return
+        }
 
         // Pick target agents: if @Name is present, target only mentioned members; otherwise all members
         let allMembers = threads[tIdx].memberIds.compactMap { agent(by: $0) }
@@ -295,6 +368,94 @@ final class AppStore: ObservableObject {
         [用户信息]
         \(userText)
         """
+    }
+
+    private func runDirectChatReply(
+        threadId: UUID,
+        messageId: UUID,
+        groupId: UUID?,
+        providerId: UUID?,
+        model: String?,
+        history: [ChatMessage]
+    ) async {
+        let candidates: [RouteCandidate]
+        if let gid = groupId, let group = modelGroups.first(where: { $0.id == gid }) {
+            let groupCandidates = KeyPoolRouter.buildCandidates(group: group, from: providers)
+            candidates = groupCandidates.isEmpty
+                ? KeyPoolRouter.buildCandidates(providerId: providerId, model: model, from: providers)
+                : groupCandidates
+        } else {
+            candidates = KeyPoolRouter.buildCandidates(providerId: providerId, model: model, from: providers)
+        }
+
+        guard !candidates.isEmpty else {
+            updateMessage(threadId: threadId, messageId: messageId) { msg in
+                msg.isStreaming = false
+                msg.errorText = "没有可用的 Key，请先到「设定 → 管理 AI 服務商」添加"
+            }
+            return
+        }
+
+        var apiMessages: [[String: String]] = [["role": "system", "content": globalUserMarkdown]]
+        for item in history.suffix(24) {
+            if item.role == .user {
+                apiMessages.append(["role": "user", "content": item.content])
+            } else if item.role == .assistant, !item.content.isEmpty {
+                apiMessages.append(["role": "assistant", "content": item.content])
+            }
+        }
+
+        var lastError = "所有可用 Key 均请求失败"
+        for candidate in candidates {
+            if Task.isCancelled { return }
+            updateMessage(threadId: threadId, messageId: messageId) { msg in
+                msg.content = ""
+                msg.errorText = nil
+                msg.usedProviderName = candidate.provider.name
+                msg.usedModel = candidate.model
+                msg.didFallback = !candidate.isPreferred
+                msg.isStreaming = true
+            }
+            do {
+                try await OpenAIClient.streamChat(
+                    provider: candidate.provider,
+                    model: candidate.model,
+                    messages: apiMessages
+                ) { [weak self] delta in
+                    Task { @MainActor in
+                        self?.appendDelta(threadId: threadId, messageId: messageId, delta: delta)
+                    }
+                }
+                if let pIdx = providers.firstIndex(where: { $0.id == candidate.provider.id }) {
+                    providers[pIdx].health = .online
+                    providers[pIdx].cooldownUntil = nil
+                    providers[pIdx].lastError = nil
+                }
+                updateMessage(threadId: threadId, messageId: messageId) { msg in
+                    msg.isStreaming = false
+                }
+                return
+            } catch is CancellationError {
+                updateMessage(threadId: threadId, messageId: messageId) { msg in
+                    msg.isStreaming = false
+                }
+                return
+            } catch {
+                lastError = error.localizedDescription
+                let code = (error as? OpenAIStreamError)?.statusCode
+                if let cd = KeyPoolRouter.shouldCooldown(for: code),
+                   let pIdx = providers.firstIndex(where: { $0.id == candidate.provider.id }) {
+                    providers[pIdx].health = .cooldown
+                    providers[pIdx].cooldownUntil = Date().addingTimeInterval(cd)
+                    providers[pIdx].lastError = lastError
+                }
+            }
+        }
+
+        updateMessage(threadId: threadId, messageId: messageId) { msg in
+            msg.isStreaming = false
+            msg.errorText = lastError
+        }
     }
 
     private func runSingleAgentReply(
