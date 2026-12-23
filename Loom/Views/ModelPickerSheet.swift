@@ -236,7 +236,7 @@ struct ModelPickerSheet: View {
                         .font(.body)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                    Text(provider.protocolType.label)
+                    Text(provider.apiProtocol.label)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
