@@ -7,6 +7,8 @@ struct ChatDetailView: View {
     @State private var inputText = ""
     @State private var showGroupSettings = false
     @State private var showModelPicker = false
+    @State private var showBrowser = false
+    @State private var memoryToast: String?
 
     private var thread: ChatThread? {
         store.threads.first(where: { $0.id == threadId })
@@ -207,21 +209,35 @@ struct ChatDetailView: View {
                     }
                 }
             }
-            if thread?.isGroup == true {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showGroupSettings = true
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if thread?.isGroup == true {
+                        Button {
+                            showGroupSettings = true
+                        } label: {
+                            Label("群聊成员与轮数", systemImage: "person.3")
+                        }
+                    } else if isDirectSingleChat {
+                        Button {
+                            showModelPicker = true
+                        } label: {
+                            Label("选择模型 / 分组", systemImage: "cpu")
+                        }
                     }
-                }
-            } else if isDirectSingleChat {
-                ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        showModelPicker = true
+                        Task {
+                            memoryToast = await store.summarizeThreadToMemory(threadId: threadId)
+                        }
                     } label: {
-                        Image(systemName: "ellipsis")
+                        Label("记要点到全局记忆", systemImage: "bookmark")
                     }
+                    Button {
+                        showBrowser = true
+                    } label: {
+                        Label("打开浏览器", systemImage: "globe")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
                 }
             }
         }
@@ -230,6 +246,17 @@ struct ChatDetailView: View {
         }
         .sheet(isPresented: $showModelPicker) {
             ModelPickerSheet(threadId: threadId)
+        }
+        .sheet(isPresented: $showBrowser) {
+            InAppBrowserView()
+        }
+        .alert("全局记忆", isPresented: Binding(
+            get: { memoryToast != nil },
+            set: { if !$0 { memoryToast = nil } }
+        )) {
+            Button("好的", role: .cancel) {}
+        } message: {
+            Text(memoryToast ?? "")
         }
     }
 }

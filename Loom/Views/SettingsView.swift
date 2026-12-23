@@ -24,6 +24,41 @@ struct SettingsView: View {
                     Text("管理各 AI 服务商的 API Key，并在角色调用失败或超时时自动切换到可用节点。")
                 }
 
+                Section("记忆与技能") {
+                    NavigationLink {
+                        GlobalMemoryView()
+                    } label: {
+                        settingsRow(
+                            icon: "brain.head.profile",
+                            color: .pink,
+                            title: "全局记忆与用户信息",
+                            detail: store.crossSessionRecallEnabled ? "已开启" : "已关闭"
+                        )
+                    }
+
+                    NavigationLink {
+                        SkillsListView()
+                    } label: {
+                        settingsRow(
+                            icon: "sparkles",
+                            color: .orange,
+                            title: "Skills 技能",
+                            detail: store.skills.isEmpty ? nil : "\(store.skills.count)"
+                        )
+                    }
+
+                    NavigationLink {
+                        BrowserSettingsView()
+                    } label: {
+                        settingsRow(
+                            icon: "globe",
+                            color: .cyan,
+                            title: "浏览器设定",
+                            detail: store.browserSettings.userAgentMode.label
+                        )
+                    }
+                }
+
                 Section("外观") {
                     settingsRow(icon: "paintbrush.fill", color: .indigo, title: "外观", detail: "浅色极简")
                 }
@@ -53,7 +88,7 @@ struct SettingsView: View {
                 }
 
                 Section("关于") {
-                    settingsRow(icon: "info.circle.fill", color: .gray, title: "版本", detail: "0.4.0 (build 4)")
+                    settingsRow(icon: "info.circle.fill", color: .gray, title: "版本", detail: "0.6.0 (build 6)")
                 }
             }
             .listStyle(.insetGrouped)

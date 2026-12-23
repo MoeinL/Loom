@@ -4,6 +4,8 @@ struct ChatListView: View {
     @EnvironmentObject private var store: AppStore
     @State private var showNewGroup = false
     @State private var activeThreadId: UUID?
+    @State private var showBrowser = false
+    @State private var showBrowserSettings = false
 
     var body: some View {
         NavigationStack {
@@ -74,6 +76,22 @@ struct ChatListView: View {
             .listStyle(.insetGrouped)
             .navigationTitle("Loom")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Button {
+                            showBrowser = true
+                        } label: {
+                            Label("打开浏览器", systemImage: "globe")
+                        }
+                        Button {
+                            showBrowserSettings = true
+                        } label: {
+                            Label("浏览器设定", systemImage: "gearshape")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
@@ -91,6 +109,20 @@ struct ChatListView: View {
                         Image(systemName: "plus")
                             .font(.body.weight(.semibold))
                     }
+                }
+            }
+            .sheet(isPresented: $showBrowser) {
+                InAppBrowserView()
+            }
+            .sheet(isPresented: $showBrowserSettings) {
+                NavigationStack {
+                    BrowserSettingsView()
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("完成") { showBrowserSettings = false }
+                                    .fontWeight(.semibold)
+                            }
+                        }
                 }
             }
             .navigationDestination(for: UUID.self) { id in

@@ -8,6 +8,11 @@ final class AppStore: ObservableObject {
     @Published var agents: [AgentPersona] = []
     @Published var threads: [ChatThread] = []
     @Published var globalUserMarkdown: String = AgentPersona.defaultUser
+    @Published var globalMemoryMarkdown: String = ""
+    @Published var crossSessionRecallEnabled: Bool = true
+    @Published var skills: [SkillItem] = []
+    @Published var browserSettings: BrowserSettings = BrowserSettings()
+    @Published var isExtractingMemory: Bool = false
     @Published var remoteCompute: RemoteComputeConfig = RemoteComputeConfig()
     @Published var activeSendTasks: [UUID: Task<Void, Never>] = [:]
     @Published var isProbingKeys: Bool = false
@@ -90,8 +95,12 @@ final class AppStore: ObservableObject {
             agents: agents,
             threads: threads,
             globalUserMarkdown: globalUserMarkdown,
+            globalMemoryMarkdown: globalMemoryMarkdown,
+            crossSessionRecallEnabled: crossSessionRecallEnabled,
             remoteCompute: remoteCompute,
-            modelGroups: modelGroups
+            modelGroups: modelGroups,
+            skills: skills,
+            browserSettings: browserSettings
         )
         if let data = try? JSONEncoder().encode(backup) {
             try? data.write(to: saveURL, options: .atomic)
@@ -105,8 +114,12 @@ final class AppStore: ObservableObject {
         agents = backup.agents
         threads = backup.threads
         globalUserMarkdown = backup.globalUserMarkdown
+        globalMemoryMarkdown = backup.globalMemoryMarkdown
+        crossSessionRecallEnabled = backup.crossSessionRecallEnabled
         remoteCompute = backup.remoteCompute
         modelGroups = backup.modelGroups
+        skills = backup.skills
+        browserSettings = backup.browserSettings
     }
 
     var availableProviderCount: Int {
@@ -190,6 +203,160 @@ final class AppStore: ObservableObject {
             threads[idx].selectedModelGroupId = nil
         }
         save()
+    }
+
+    func upsertSkill(_ skill: SkillItem) {
+        if let idx = skills.firstIndex(where: { $0.id == skill.id }) {
+            skills[idx] = skill
+        } else {
+            skills.append(skill)
+        }
+        save()
+    }
+
+    func deleteSkill(id: UUID) {
+        skills.removeAll { $0.id == id }
+        save()
+    }
+
+    func toggleSkill(id: UUID) {
+        guard let idx = skills.firstIndex(where: { $0.id == id }) else { return }
+        skills[idx].isEnabled.toggle()
+        save()
+    }
+
+    // MARK: - Cross-Session Memory & Skill Matching
+
+    private func extractKeywords(from text: String) -> Set<String> {
+        let lowered = text.lowercased()
+        var tokens = Set<String>()
+        // ASCII words / numbers >= 2 chars
+        let asciiParts = lowered.components(separatedBy: CharacterSet.alphanumerics.inverted)
+        for part in asciiParts where part.count >= 2 {
+            tokens.insert(part)
+        }
+        // Chinese bigrams
+        let cjk = Array(lowered.unicodeScalars.filter { $0.value >= 0x4E00 && $0.value <= 0x9FFF }.map(Character.init))
+        if cjk.count >= 2 {
+            for i in 0..<(cjk.count - 1) {
+                tokens.insert(String([cjk[i], cjk[i + 1]]))
+            }
+        }
+        return tokens
+    }
+
+    private func retrieveRelevantSnippets(query: String, excludingThreadId: UUID, maxItems: Int = 4) -> [String] {
+        guard crossSessionRecallEnabled else { return [] }
+        let queryTokens = extractKeywords(from: query)
+        guard !queryTokens.isEmpty else { return [] }
+
+        var scored: [(score: Int, date: Date, snippet: String)] = []
+        for thread in threads where thread.id != excludingThreadId {
+            for msg in thread.messages where !msg.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let text = msg.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                let msgTokens = extractKeywords(from: text)
+                let overlap = queryTokens.intersection(msgTokens).count
+                guard overlap > 0 else { continue }
+                let roleLabel = msg.role == .user ? "用户" : (msg.senderName ?? "AI")
+                let clipped = text.count > 180 ? String(text.prefix(180)) + "…" : text
+                scored.append((overlap, msg.createdAt, "[\(thread.title) · \(roleLabel)] \(clipped)"))
+            }
+        }
+        scored.sort {
+            if $0.score != $1.score { return $0.score > $1.score }
+            return $0.date > $1.date
+        }
+        return Array(scored.prefix(maxItems).map(\.snippet))
+    }
+
+    private func matchedSkillsBlock(for query: String) -> String {
+        let enabled = skills.filter(\.isEnabled)
+        guard !enabled.isEmpty else { return "" }
+        let queryLower = query.lowercased()
+        let queryTokens = extractKeywords(from: query)
+
+        var matched: [SkillItem] = []
+        for skill in enabled {
+            let nameLower = skill.name.lowercased()
+            let metaTokens = extractKeywords(from: "\(skill.name) \(skill.description)")
+            let directHit = !nameLower.isEmpty && queryLower.contains(nameLower)
+            let tokenHit = !queryTokens.intersection(metaTokens).isEmpty
+            if directHit || tokenHit {
+                matched.append(skill)
+            }
+        }
+        guard !matched.isEmpty else { return "" }
+        let sections = matched.prefix(2).map { s in
+            let body = s.content.count > 2000 ? String(s.content.prefix(2000)) + "\n…（已截断）" : s.content
+            return "### 技能：\(s.name)\n\(body)"
+        }
+        return "\n---\n[已触发技能]\n" + sections.joined(separator: "\n\n")
+    }
+
+    private func buildGlobalContextBlock(query: String, threadId: UUID) -> String {
+        var parts: [String] = []
+        let mem = globalMemoryMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !mem.isEmpty {
+            parts.append("[全局长期记忆 MEMORY.md]\n\(mem)")
+        }
+        let snippets = retrieveRelevantSnippets(query: query, excludingThreadId: threadId)
+        if !snippets.isEmpty {
+            parts.append("[跨窗口历史相关片段]\n" + snippets.joined(separator: "\n"))
+        }
+        let skillsBlock = matchedSkillsBlock(for: query)
+        if !skillsBlock.isEmpty {
+            parts.append(skillsBlock)
+        }
+        return parts.isEmpty ? "" : "\n---\n" + parts.joined(separator: "\n\n")
+    }
+
+    func summarizeThreadToMemory(threadId: UUID) async -> String? {
+        guard let thread = threads.first(where: { $0.id == threadId }) else { return "未找到会话" }
+        let recent = thread.messages.filter { !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.suffix(16)
+        guard !recent.isEmpty else { return "当前对话还没有内容可记" }
+
+        let fastCandidates = KeyPoolRouter.buildCandidates(providerId: nil, model: nil, from: providers)
+        guard let candidate = fastCandidates.first else { return "请先在设定里添加 API Key" }
+
+        isExtractingMemory = true
+        defer { isExtractingMemory = false }
+
+        let transcript = recent.map { msg in
+            let who = msg.role == .user ? "用户" : (msg.senderName ?? "AI")
+            return "\(who)：\(msg.content)"
+        }.joined(separator: "\n")
+
+        let prompt: [[String: String]] = [
+            ["role": "system", "content": "请把下面对话里值得跨窗口长期记住的事实、用户偏好、拍板结论或项目进度，提炼成 1～5 条极简中文要点（每条以 `- ` 开头）。不要寒暄，没有值得记的就只回复「无」。"],
+            ["role": "user", "content": transcript]
+        ]
+
+        var collected = ""
+        do {
+            try await OpenAIClient.streamChat(
+                provider: candidate.provider,
+                model: candidate.model,
+                messages: prompt
+            ) { delta in
+                collected += delta
+            }
+            let cleaned = collected.trimmingCharacters(in: .whitespacesAndNewlines)
+            if cleaned.isEmpty || cleaned == "无" {
+                return "这段对话没有新增需要长期记住的要点"
+            }
+            let df = DateFormatter()
+            df.dateFormat = "MM-dd HH:mm"
+            let header = "\n\n## \(df.string(from: Date())) · \(thread.title)\n"
+            if globalMemoryMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                globalMemoryMarkdown = "## \(df.string(from: Date())) · \(thread.title)\n\(cleaned)"
+            } else {
+                globalMemoryMarkdown += header + cleaned
+            }
+            save()
+            return "已记入全局记忆"
+        } catch {
+            return "提炼失败：\(error.localizedDescription)"
+        }
     }
 
     func createThread(title: String, isGroup: Bool, memberIds: [UUID], maxRounds: Int = 1) -> ChatThread {
@@ -353,20 +520,21 @@ final class AppStore: ObservableObject {
         activeSendTasks[threadId] = task
     }
 
-    private func buildSystemPrompt(for agent: AgentPersona) -> String {
+    private func buildSystemPrompt(for agent: AgentPersona, query: String, threadId: UUID) -> String {
         let userText = agent.userMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? globalUserMarkdown
             : agent.userMarkdown
+        let globalExtra = buildGlobalContextBlock(query: query, threadId: threadId)
         return """
         \(agent.soulMarkdown)
 
         ---
-        [长期记忆]
+        [角色长期记忆]
         \(agent.memoryMarkdown)
 
         ---
         [用户信息]
-        \(userText)
+        \(userText)\(globalExtra)
         """
     }
 
@@ -396,7 +564,9 @@ final class AppStore: ObservableObject {
             return
         }
 
-        var apiMessages: [[String: String]] = [["role": "system", "content": globalUserMarkdown]]
+        let latestQuery = history.last(where: { $0.role == .user })?.content ?? ""
+        let systemContent = globalUserMarkdown + buildGlobalContextBlock(query: latestQuery, threadId: threadId)
+        var apiMessages: [[String: String]] = [["role": "system", "content": systemContent]]
         for item in history.suffix(24) {
             if item.role == .user {
                 apiMessages.append(["role": "user", "content": item.content])
@@ -473,7 +643,8 @@ final class AppStore: ObservableObject {
             return
         }
 
-        var apiMessages: [[String: String]] = [["role": "system", "content": buildSystemPrompt(for: agent)]]
+        let latestQuery = history.last(where: { $0.role == .user })?.content ?? ""
+        var apiMessages: [[String: String]] = [["role": "system", "content": buildSystemPrompt(for: agent, query: latestQuery, threadId: threadId)]]
         for item in history.suffix(20) {
             if item.role == .user {
                 apiMessages.append(["role": "user", "content": item.content])

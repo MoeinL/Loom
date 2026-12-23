@@ -185,16 +185,122 @@ struct RemoteComputeConfig: Codable, Hashable {
     }
 }
 
+struct SkillItem: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var name: String
+    var description: String = ""
+    var content: String
+    var isEnabled: Bool = true
+    var updatedAt: Date = Date()
+
+    static func parse(markdown: String, fallbackName: String) -> SkillItem {
+        let trimmed = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        var parsedName = fallbackName
+        var parsedDescription = ""
+        var body = trimmed
+
+        if trimmed.hasPrefix("---") {
+            let lines = trimmed.components(separatedBy: .newlines)
+            if lines.count >= 3 {
+                var endIdx: Int?
+                for i in 1..<lines.count {
+                    if lines[i].trimmingCharacters(in: .whitespaces) == "---" {
+                        endIdx = i
+                        break
+                    }
+                }
+                if let endIdx {
+                    for line in lines[1..<endIdx] {
+                        let parts = line.split(separator: ":", maxSplits: 1).map(String.init)
+                        guard parts.count == 2 else { continue }
+                        let key = parts[0].trimmingCharacters(in: .whitespaces).lowercased()
+                        let val = parts[1].trimmingCharacters(in: .whitespaces)
+                            .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+                        if key == "name", !val.isEmpty { parsedName = val }
+                        if key == "description", !val.isEmpty { parsedDescription = val }
+                    }
+                    body = lines.dropFirst(endIdx + 1).joined(separator: "\n")
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            }
+        }
+
+        return SkillItem(
+            name: parsedName.isEmpty ? "未命名技能" : parsedName,
+            description: parsedDescription,
+            content: body.isEmpty ? trimmed : body
+        )
+    }
+}
+
+enum BrowserUserAgentMode: String, Codable, CaseIterable, Identifiable {
+    case mobile
+    case desktop
+    case custom
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .mobile: return "Mobile Safari"
+        case .desktop: return "Desktop Safari"
+        case .custom: return "自訂"
+        }
+    }
+
+    static let mobileUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+    static let desktopUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+}
+
+enum BrowserViewportMode: String, Codable, CaseIterable, Identifiable {
+    case auto
+    case custom
+
+    var id: String { rawValue }
+}
+
+struct BrowserSettings: Codable, Hashable {
+    var userAgentMode: BrowserUserAgentMode = .mobile
+    var customUserAgent: String = ""
+    var viewportMode: BrowserViewportMode = .auto
+    var customViewportWidth: Int = 390
+    var customViewportHeight: Int = 844
+
+    var effectiveUserAgent: String {
+        switch userAgentMode {
+        case .mobile:
+            return BrowserUserAgentMode.mobileUA
+        case .desktop:
+            return BrowserUserAgentMode.desktopUA
+        case .custom:
+            let trimmed = customUserAgent.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? BrowserUserAgentMode.mobileUA : trimmed
+        }
+    }
+
+    var effectiveViewportSummary: String {
+        if viewportMode == .custom {
+            return "\(customViewportWidth)×\(customViewportHeight)"
+        }
+        return userAgentMode == .desktop ? "1280×800" : "390×844"
+    }
+}
+
 struct LoomBackup: Codable {
     var providers: [KeyProvider]
     var agents: [AgentPersona]
     var threads: [ChatThread]
     var globalUserMarkdown: String
+    var globalMemoryMarkdown: String = ""
+    var crossSessionRecallEnabled: Bool = true
     var remoteCompute: RemoteComputeConfig
     var modelGroups: [ModelGroup] = []
+    var skills: [SkillItem] = []
+    var browserSettings: BrowserSettings = BrowserSettings()
 
     enum CodingKeys: String, CodingKey {
-        case providers, agents, threads, globalUserMarkdown, remoteCompute, modelGroups
+        case providers, agents, threads, globalUserMarkdown, globalMemoryMarkdown
+        case crossSessionRecallEnabled, remoteCompute, modelGroups, skills, browserSettings
     }
 
     init(
@@ -202,15 +308,23 @@ struct LoomBackup: Codable {
         agents: [AgentPersona],
         threads: [ChatThread],
         globalUserMarkdown: String,
+        globalMemoryMarkdown: String = "",
+        crossSessionRecallEnabled: Bool = true,
         remoteCompute: RemoteComputeConfig,
-        modelGroups: [ModelGroup] = []
+        modelGroups: [ModelGroup] = [],
+        skills: [SkillItem] = [],
+        browserSettings: BrowserSettings = BrowserSettings()
     ) {
         self.providers = providers
         self.agents = agents
         self.threads = threads
         self.globalUserMarkdown = globalUserMarkdown
+        self.globalMemoryMarkdown = globalMemoryMarkdown
+        self.crossSessionRecallEnabled = crossSessionRecallEnabled
         self.remoteCompute = remoteCompute
         self.modelGroups = modelGroups
+        self.skills = skills
+        self.browserSettings = browserSettings
     }
 
     init(from decoder: Decoder) throws {
@@ -219,7 +333,11 @@ struct LoomBackup: Codable {
         agents = try c.decodeIfPresent([AgentPersona].self, forKey: .agents) ?? []
         threads = try c.decodeIfPresent([ChatThread].self, forKey: .threads) ?? []
         globalUserMarkdown = try c.decodeIfPresent(String.self, forKey: .globalUserMarkdown) ?? AgentPersona.defaultUser
+        globalMemoryMarkdown = try c.decodeIfPresent(String.self, forKey: .globalMemoryMarkdown) ?? ""
+        crossSessionRecallEnabled = try c.decodeIfPresent(Bool.self, forKey: .crossSessionRecallEnabled) ?? true
         remoteCompute = try c.decodeIfPresent(RemoteComputeConfig.self, forKey: .remoteCompute) ?? RemoteComputeConfig()
         modelGroups = try c.decodeIfPresent([ModelGroup].self, forKey: .modelGroups) ?? []
+        skills = try c.decodeIfPresent([SkillItem].self, forKey: .skills) ?? []
+        browserSettings = try c.decodeIfPresent(BrowserSettings.self, forKey: .browserSettings) ?? BrowserSettings()
     }
 }
