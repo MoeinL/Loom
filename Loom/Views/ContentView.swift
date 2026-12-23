@@ -17,17 +17,11 @@ struct ContentView: View {
                 }
                 .tag(1)
 
-            WorkspaceView()
-                .tabItem {
-                    Label("工作台", systemImage: "terminal.fill")
-                }
-                .tag(2)
-
             SettingsView()
                 .tabItem {
                     Label("设定", systemImage: "gearshape.fill")
                 }
-                .tag(3)
+                .tag(2)
         }
         .tint(.blue)
     }

@@ -101,6 +101,14 @@ struct KeyProvider: Identifiable, Codable, Hashable {
         return cleaned
     }
 
+    var maskedKey: String {
+        let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count > 10 else { return trimmed.isEmpty ? "未填写" : "••••••" }
+        let prefix = trimmed.prefix(6)
+        let suffix = trimmed.suffix(4)
+        return "\(prefix)...\(suffix)"
+    }
+
     var isCurrentlyAvailable: Bool {
         guard isEnabled, !apiKey.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
         if let until = cooldownUntil, until > Date() {
